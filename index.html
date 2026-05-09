@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ثعالب تلعب 🦊</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { background: #0a0a1a; overflow: hidden; font-family: 'Segoe UI', sans-serif; }
+  canvas { display: block; }
+  #ui {
+    position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+    background: rgba(255,255,255,0.08); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.15); border-radius: 50px;
+    padding: 10px 24px; color: #fff; font-size: 14px; z-index: 10;
+    display: flex; gap: 20px; align-items: center; letter-spacing: 0.5px;
+  }
+  #ui span { opacity: 0.7; }
+  #ui strong { color: #ff7733; }
+  #hint {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    color: rgba(255,255,255,0.4); font-size: 12px; text-align: center;
+    letter-spacing: 1px;
+  }
+</style>
+</head>
+<body>
+<div id="ui">
+  <span>🦊 <strong>ثعلب أحمر</strong> وثعلبة تلعبان</span>
+  <span>|</span>
+  <span>🖱️ اسحب للتدوير • عجلة التكبير</span>
+</div>
+<div id="hint">مشهد ثلاثي الأبعاد تفاعلي</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ─── SCENE SETUP ────────────────────────────────────────────────────────────
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1a1025);
+scene.fog = new THREE.Fog(0x1a1025, 30, 80);
+
+const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 200);
+camera.position.set(0, 8, 18);
+camera.lookAt(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+// ─── LIGHTING ───────────────────────────────────────────────────────────────
+const ambientLight = new THREE.AmbientLight(0x6633aa, 0.4);
+scene.add(ambientLight);
+
+const sunLight = new THREE.DirectionalLight(0xffaa55, 1.2);
+sunLight.position.set(10, 20, 10);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(2048, 2048);
+sunLight.shadow.camera.near = 0.5;
+sunLight.shadow.camera.far = 80;
+sunLight.shadow.camera.left = -20;
+sunLight.shadow.camera.right = 20;
+sunLight.shadow.camera.top = 20;
+sunLight.shadow.camera.bottom = -20;
+scene.add(sunLight);
+
+const fillLight = new THREE.PointLight(0x3366ff, 0.5, 30);
+fillLight.position.set(-8, 4, -5);
+scene.add(fillLight);
+
+const rimLight = new THREE.PointLight(0xff4400, 0.3, 20);
+rimLight.position.set(5, 6, -10);
+scene.add(rimLight);
+
+// ─── STARS ──────────────────────────────────────────────────────────────────
+const starsGeo = new THREE.BufferGeometry();
+const starVerts = [];
+for (let i = 0; i < 2000; i++) {
+  starVerts.push((Math.random()-0.5)*200, Math.random()*100+5, (Math.random()-0.5)*200);
+}
+starsGeo.setAttribute('position', new THREE.Float32BufferAttribute(starVerts, 3));
+const starsMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.15, transparent: true, opacity: 0.8 });
+scene.add(new THREE.Points(starsGeo, starsMat));
+
+// ─── GROUND ─────────────────────────────────────────────────────────────────
+const groundGeo = new THREE.CircleGeometry(22, 64);
+const groundMat = new THREE.MeshLambertMaterial({ color: 0x2d5a1b });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Ground details - small bumps/patches
+for (let i = 0; i < 30; i++) {
+  const patchGeo = new THREE.CircleGeometry(Math.random()*1.2+0.3, 8);
+  const patchMat = new THREE.MeshLambertMaterial({
+    color: new THREE.Color().setHSL(0.28 + Math.random()*0.05, 0.6, 0.25 + Math.random()*0.1)
+  });
+  const patch = new THREE.Mesh(patchGeo, patchMat);
+  const angle = Math.random() * Math.PI * 2;
+  const r = Math.random() * 18;
+  patch.rotation.x = -Math.PI / 2;
+  patch.position.set(Math.cos(angle)*r, 0.01, Math.sin(angle)*r);
+  scene.add(patch);
+}
+
+// Rocks
+function makeRock(x, z, scale) {
+  const rockGeo = new THREE.DodecahedronGeometry(scale, 0);
+  const rockMat = new THREE.MeshLambertMaterial({ color: 0x666655 });
+  const rock = new THREE.Mesh(rockGeo, rockMat);
+  rock.position.set(x, scale*0.5, z);
+  rock.rotation.set(Math.random(), Math.random(), Math.random());
+  rock.castShadow = true;
+  rock.receiveShadow = true;
+  scene.add(rock);
+}
+makeRock(-7, 4, 0.4); makeRock(-7.5, 5, 0.25); makeRock(8, -5, 0.5);
+makeRock(5, 6, 0.3); makeRock(-4, -7, 0.45);
+
+// ─── TREE ───────────────────────────────────────────────────────────────────
+function makeTree(x, z, trunkH, crownScale) {
+  const group = new THREE.Group();
+  // trunk
+  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.28, trunkH, 8);
+  const trunkMat = new THREE.MeshLambertMaterial({ color: 0x5c3d1a });
+  const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+  trunk.position.y = trunkH / 2;
+  trunk.castShadow = true;
+  group.add(trunk);
+  // crowns (stacked cones)
+  const leafMat = new THREE.MeshLambertMaterial({ color: 0x2d7a3a });
+  const leafMat2 = new THREE.MeshLambertMaterial({ color: 0x3a9a4a });
+  [[0, trunkH+0.8, 2.2, 2.0, leafMat],
+   [0, trunkH+1.8, 1.7, 1.5, leafMat2],
+   [0, trunkH+2.7, 1.2, 1.0, leafMat]].forEach(([cx,cy,r,h,mat]) => {
+    const coneGeo = new THREE.ConeGeometry(r*crownScale, h*crownScale, 8);
+    const cone = new THREE.Mesh(coneGeo, mat);
+    cone.position.set(cx, cy, 0);
+    cone.castShadow = true;
+    group.add(cone);
+  });
+  group.position.set(x, 0, z);
+  scene.add(group);
+  return group;
+}
+const mainTree = makeTree(0, -3, 3, 1);
+makeTree(-9, -2, 2.2, 0.8);
+makeTree(8, 2, 2.6, 0.9);
+makeTree(-6, 6, 1.8, 0.7);
+makeTree(7, -6, 2, 0.75);
+
+// Flowers
+function makeFlower(x, z) {
+  const group = new THREE.Group();
+  const stemGeo = new THREE.CylinderGeometry(0.02, 0.02, 0.4, 4);
+  const stemMat = new THREE.MeshLambertMaterial({ color: 0x33aa44 });
+  const stem = new THREE.Mesh(stemGeo, stemMat);
+  stem.position.y = 0.2;
+  group.add(stem);
+  const colors = [0xff3355, 0xffcc00, 0xff66aa, 0xcc44ff, 0xff8800];
+  const petalMat = new THREE.MeshLambertMaterial({ color: colors[Math.floor(Math.random()*colors.length)] });
+  const petalGeo = new THREE.SphereGeometry(0.08, 6, 6);
+  const center = new THREE.Mesh(petalGeo, petalMat);
+  center.position.y = 0.42;
+  group.add(center);
+  group.position.set(x, 0, z);
+  scene.add(group);
+}
+for (let i = 0; i < 40; i++) {
+  const a = Math.random()*Math.PI*2; const r = Math.random()*16+1;
+  makeFlower(Math.cos(a)*r, Math.sin(a)*r);
+}
+
+// ─── FOX BUILDER ────────────────────────────────────────────────────────────
+function makeFox(isFemale) {
+  const foxGroup = new THREE.Group();
+  const bodyColor = isFemale ? 0xcc5522 : 0xff6600;
+  const darkColor = isFemale ? 0x221100 : 0x331100;
+  const whiteColor = 0xfff5ee;
+
+  const bodyMat = new THREE.MeshLambertMaterial({ color: bodyColor });
+  const darkMat = new THREE.MeshLambertMaterial({ color: darkColor });
+  const whiteMat = new THREE.MeshLambertMaterial({ color: whiteColor });
+  const eyeMat = new THREE.MeshLambertMaterial({ color: 0x222200 });
+  const noseMat = new THREE.MeshLambertMaterial({ color: 0x111111 });
+
+  // Body
+  const bodyGeo = new THREE.CapsuleGeometry ? 
+    (() => { const g = new THREE.SphereGeometry(0.4, 10, 8); g.scale(1.4, 0.85, 0.7); return g; })() :
+    (() => { const g = new THREE.SphereGeometry(0.4, 10, 8); g.scale(1.4, 0.85, 0.7); return g; })();
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  body.position.y = 0.6;
+  body.castShadow = true;
+  foxGroup.add(body);
+
+  // Belly white patch
+  const bellyGeo = new THREE.SphereGeometry(0.22, 8, 6);
+  bellyGeo.scale(1, 0.7, 0.5);
+  const belly = new THREE.Mesh(bellyGeo, whiteMat);
+  belly.position.set(0.25, 0.52, 0.3);
+  foxGroup.add(belly);
+
+  // Head
+  const headGeo = new THREE.SphereGeometry(0.28, 10, 8);
+  headGeo.scale(1.1, 1, 0.95);
+  const head = new THREE.Mesh(headGeo, bodyMat);
+  head.position.set(0.58, 0.82, 0);
+  head.castShadow = true;
+  foxGroup.add(head);
+
+  // Snout
+  const snoutGeo = new THREE.SphereGeometry(0.12, 8, 6);
+  snoutGeo.scale(1.5, 0.7, 0.8);
+  const snout = new THREE.Mesh(snoutGeo, whiteMat);
+  snout.position.set(0.84, 0.76, 0);
+  foxGroup.add(snout);
+
+  // Nose
+  const noseGeo = new THREE.SphereGeometry(0.04, 6, 4);
+  const nose = new THREE.Mesh(noseGeo, noseMat);
+  nose.position.set(0.97, 0.79, 0);
+  foxGroup.add(nose);
+
+  // Eyes
+  [-0.09, 0.09].forEach(z => {
+    const eyeGeo = new THREE.SphereGeometry(0.04, 6, 6);
+    const eye = new THREE.Mesh(eyeGeo, eyeMat);
+    eye.position.set(0.75, 0.89, z);
+    foxGroup.add(eye);
+    // shine
+    const shineGeo = new THREE.SphereGeometry(0.015, 4, 4);
+    const shineMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const shine = new THREE.Mesh(shineGeo, shineMat);
+    shine.position.set(0.79, 0.91, z + 0.02);
+    foxGroup.add(shine);
+  });
+
+  // Ears
+  [-0.12, 0.12].forEach(z => {
+    const earGeo = new THREE.ConeGeometry(0.1, 0.22, 5);
+    const ear = new THREE.Mesh(earGeo, bodyMat);
+    ear.position.set(0.52, 1.1, z);
+    ear.rotation.z = z > 0 ? -0.2 : 0.2;
+    foxGroup.add(ear);
+    // inner ear
+    const innerGeo = new THREE.ConeGeometry(0.055, 0.14, 5);
+    const inner = new THREE.Mesh(innerGeo, new THREE.MeshLambertMaterial({ color: 0xff9999 }));
+    inner.position.set(0.52, 1.1, z);
+    inner.rotation.z = z > 0 ? -0.2 : 0.2;
+    foxGroup.add(inner);
+  });
+
+  // Legs (4 legs)
+  [[-0.25, -0.12], [-0.25, 0.12], [0.25, -0.12], [0.25, 0.12]].forEach(([x, z]) => {
+    const legGeo = new THREE.CylinderGeometry(0.055, 0.05, 0.38, 6);
+    const leg = new THREE.Mesh(legGeo, x < 0 ? darkMat : bodyMat);
+    leg.position.set(x, 0.25, z);
+    foxGroup.add(leg);
+  });
+
+  // Tail
+  const tailGroup = new THREE.Group();
+  const tailGeo = new THREE.SphereGeometry(0.18, 8, 6);
+  tailGeo.scale(2.2, 0.65, 0.65);
+  const tail = new THREE.Mesh(tailGeo, bodyMat);
+  tail.position.set(-0.48, 0, 0);
+  tailGroup.add(tail);
+  // tail tip
+  const tipGeo = new THREE.SphereGeometry(0.12, 7, 5);
+  tipGeo.scale(1.2, 0.8, 0.8);
+  const tip = new THREE.Mesh(tipGeo, whiteMat);
+  tip.position.set(-0.7, 0, 0);
+  tailGroup.add(tip);
+  tailGroup.position.set(-0.55, 0.65, 0);
+  tailGroup.rotation.z = 0.4;
+  foxGroup.add(tailGroup);
+  foxGroup._tail = tailGroup;
+
+  // Female bow
+  if (isFemale) {
+    const bowMat = new THREE.MeshLambertMaterial({ color: 0xff3388 });
+    const bowGeo = new THREE.SphereGeometry(0.07, 6, 4);
+    bowGeo.scale(1.5, 0.6, 0.3);
+    const bow = new THREE.Mesh(bowGeo, bowMat);
+    bow.position.set(0.5, 1.14, 0.15);
+    bow.rotation.z = 0.4;
+    foxGroup.add(bow);
+  }
+
+  // Shadow
+  foxGroup.traverse(c => { if (c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+  return foxGroup;
+}
+
+// Create two foxes
+const fox1 = makeFox(false); // male
+fox1.position.set(-2, 0, 2);
+scene.add(fox1);
+
+const fox2 = makeFox(true); // female
+fox2.position.set(2, 0, 2);
+fox2.rotation.y = Math.PI;
+scene.add(fox2);
+
+// ─── ORBIT CONTROLS (manual) ───────────────────────────────────────────────
+let isDragging = false, prevMouse = {x:0, y:0};
+let spherical = { theta: 0, phi: Math.PI/4, r: 18 };
+let targetSpherical = { theta: 0, phi: Math.PI/4, r: 18 };
+
+renderer.domElement.addEventListener('mousedown', e => { isDragging = true; prevMouse = {x: e.clientX, y: e.clientY}; });
+renderer.domElement.addEventListener('mouseup', () => isDragging = false);
+renderer.domElement.addEventListener('mousemove', e => {
+  if (!isDragging) return;
+  const dx = e.clientX - prevMouse.x;
+  const dy = e.clientY - prevMouse.y;
+  targetSpherical.theta -= dx * 0.005;
+  targetSpherical.phi = Math.max(0.1, Math.min(Math.PI/2.2, targetSpherical.phi + dy * 0.005));
+  prevMouse = {x: e.clientX, y: e.clientY};
+});
+renderer.domElement.addEventListener('wheel', e => {
+  targetSpherical.r = Math.max(5, Math.min(40, targetSpherical.r + e.deltaY * 0.02));
+});
+// Touch
+let prevTouch = null;
+renderer.domElement.addEventListener('touchstart', e => { prevTouch = e.touches[0]; });
+renderer.domElement.addEventListener('touchmove', e => {
+  if (!prevTouch) return;
+  const dx = e.touches[0].clientX - prevTouch.clientX;
+  const dy = e.touches[0].clientY - prevTouch.clientY;
+  targetSpherical.theta -= dx * 0.005;
+  targetSpherical.phi = Math.max(0.1, Math.min(Math.PI/2.2, targetSpherical.phi + dy * 0.005));
+  prevTouch = e.touches[0];
+});
+
+// ─── FOX BEHAVIOR STATES ───────────────────────────────────────────────────
+const behaviors = ['chase', 'circle', 'playbow', 'jump', 'sniff', 'spin'];
+let fox1State = { behavior: 'chase', timer: 0, duration: 3, targetPos: new THREE.Vector3(), angle: 0 };
+let fox2State = { behavior: 'circle', timer: 0, duration: 3, targetPos: new THREE.Vector3(), angle: Math.PI };
+
+function randomBehavior() {
+  return behaviors[Math.floor(Math.random() * behaviors.length)];
+}
+
+const fox1Vel = new THREE.Vector3();
+const fox2Vel = new THREE.Vector3();
+
+// ─── ANIMATION LOOP ────────────────────────────────────────────────────────
+const clock = new THREE.Clock();
+let t = 0;
+
+function updateFox(fox, state, otherFox, vel, idx) {
+  const dt = 0.016;
+  state.timer += dt;
+
+  if (state.timer > state.duration) {
+    state.behavior = randomBehavior();
+    state.timer = 0;
+    state.duration = 2 + Math.random() * 4;
+  }
+
+  const speed = 2.5;
+  const pos = fox.position;
+  const otherPos = otherFox.position;
+
+  switch (state.behavior) {
+    case 'chase': {
+      const dir = new THREE.Vector3().subVectors(otherPos, pos).normalize();
+      const dist = pos.distanceTo(otherPos);
+      if (dist > 2.5) {
+        vel.lerp(dir.multiplyScalar(speed), 0.05);
+      } else {
+        // too close, back off slightly
+        vel.lerp(dir.multiplyScalar(-1.5), 0.05);
+      }
+      break;
+    }
+    case 'circle': {
+      state.angle += dt * (idx === 0 ? 1.2 : -1.2);
+      const cx = Math.cos(state.angle) * 3.5;
+      const cz = Math.sin(state.angle) * 3.5;
+      const target = new THREE.Vector3(cx, 0, cz);
+      const dir = new THREE.Vector3().subVectors(target, pos).normalize();
+      vel.lerp(dir.multiplyScalar(speed), 0.06);
+      break;
+    }
+    case 'playbow': {
+      // stay still, bob body
+      vel.lerp(new THREE.Vector3(0,0,0), 0.1);
+      fox.children[0].position.y = 0.6 + Math.sin(state.timer * 6) * 0.1;
+      break;
+    }
+    case 'jump': {
+      const dir = new THREE.Vector3().subVectors(otherPos, pos).normalize();
+      vel.lerp(dir.multiplyScalar(speed * 1.5), 0.08);
+      fox.position.y = Math.max(0, Math.abs(Math.sin(state.timer * 5)) * 0.6);
+      break;
+    }
+    case 'sniff': {
+      // slow wander
+      if (state.timer < 0.1) {
+        const a = Math.random() * Math.PI * 2;
+        state.targetPos.set(Math.cos(a) * 5, 0, Math.sin(a) * 5);
+      }
+      const dir = new THREE.Vector3().subVectors(state.targetPos, pos).normalize();
+      vel.lerp(dir.multiplyScalar(speed * 0.4), 0.04);
+      fox.children[0].rotation.x = Math.sin(state.timer * 3) * 0.15;
+      break;
+    }
+    case 'spin': {
+      fox.rotation.y += dt * 5;
+      vel.lerp(new THREE.Vector3(0,0,0), 0.15);
+      break;
+    }
+  }
+
+  if (state.behavior !== 'jump') fox.position.y = Math.max(0, fox.position.y - dt * 3);
+
+  // Boundary
+  const maxR = 17;
+  if (pos.length() > maxR) {
+    vel.add(pos.clone().negate().normalize().multiplyScalar(0.15));
+  }
+
+  pos.addScaledVector(vel, dt);
+
+  // Face direction of movement
+  if (state.behavior !== 'spin' && vel.length() > 0.2) {
+    const angle = Math.atan2(vel.x, vel.z);
+    fox.rotation.y += (angle - fox.rotation.y) * 0.12;
+  }
+
+  // Tail wag
+  if (fox._tail) {
+    fox._tail.rotation.z = 0.4 + Math.sin(t * 4 + idx) * 0.5;
+    fox._tail.rotation.y = Math.sin(t * 3 + idx * 1.5) * 0.3;
+  }
+}
+
+// Tree sway
+function swayTree(tree, time) {
+  if (tree.children) {
+    tree.children.forEach((child, i) => {
+      if (child.isMesh && i > 0) {
+        child.rotation.z = Math.sin(time * 0.7 + i) * 0.04;
+        child.rotation.x = Math.cos(time * 0.5 + i) * 0.03;
+      }
+    });
+  }
+}
+
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  t += dt;
+
+  // Smooth camera
+  spherical.theta += (targetSpherical.theta - spherical.theta) * 0.08;
+  spherical.phi   += (targetSpherical.phi   - spherical.phi)   * 0.08;
+  spherical.r     += (targetSpherical.r     - spherical.r)     * 0.08;
+
+  camera.position.set(
+    spherical.r * Math.sin(spherical.phi) * Math.sin(spherical.theta),
+    spherical.r * Math.cos(spherical.phi),
+    spherical.r * Math.sin(spherical.phi) * Math.cos(spherical.theta)
+  );
+  camera.lookAt(0, 1, 0);
+
+  // Update foxes
+  updateFox(fox1, fox1State, fox2, fox1Vel, 0);
+  updateFox(fox2, fox2State, fox1, fox2Vel, 1);
+
+  // Tree sway
+  swayTree(mainTree, t);
+
+  // Dynamic lighting flicker (firefly effect)
+  fillLight.intensity = 0.4 + Math.sin(t * 2.3) * 0.15;
+  fillLight.position.x = Math.sin(t * 0.4) * 10;
+  fillLight.position.z = Math.cos(t * 0.3) * 8;
+
+  renderer.render(scene, camera);
+}
+animate();
+
+window.addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+</body>
+</html>
